@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
@@ -16,16 +16,14 @@ internal class ANodeHandler : INodeHandler
 {
     public HtmlNode Handle(HtmlNode node, HtmlDocument doc)
     {
-        // Add default color for hyperlinks
-        var newNode = doc.CreateElement("#1677ff");
-        node.ParentNode.InsertAfter(newNode, node);
-        newNode.AppendChild(doc.CreateElement("crlink=\"" + node.Attributes["href"].Value + "\""));
-
-        // Place the original a node under the crlink node, and then UnWrap
-        node.ParentNode.RemoveChild(node);
-        newNode.FirstChild.AppendChild(node);
-
-        return node.UnWrap();
+        var href = node.Attributes["href"].Value.Trim();
+        var color = doc.CreateElement("#1677ff");
+        node.ParentNode.ReplaceChild(color, node);
+        color.AppendChild(doc.CreateTextNode($"<link=\"{href}\">"));
+        color.AppendChild(node);
+        node.UnWrap();
+        color.AppendChild(doc.CreateTextNode("</link>"));
+        return color;
     }
 }
 
@@ -142,7 +140,7 @@ public class RichTextConverter
         "mark=",
         "indent=",
         "size=",
-        "crlink="
+        "link="
     }.ToFrozenSet();
 
     private readonly FrozenSet<string> _unsupportedHtmlTag = new HashSet<string>
@@ -183,7 +181,7 @@ public class RichTextConverter
     /// <param name="lang">the language of rich text, used to determine whether it is a RTL language</param>
     public string ConvertToUnityRichText(string html, string lang)
     {
-        var htmlDoc = new HtmlDocument();
+        var htmlDoc = new HtmlDocument { OptionOutputOriginalCase = true };
         htmlDoc.LoadHtml(html);
 
         var nodes = htmlDoc.DocumentNode.ChildNodes;
@@ -204,32 +202,48 @@ public class RichTextConverter
     {
         var nodeHandlers = _nodeHandlers
             .ToDictionary(kv => kv.Key, kv => kv.Value);
-        foreach (var kv in handlers)
+        foreach (var handler in handlers)
         {
-            if (!nodeHandlers.TryAdd(kv.Key, kv.Value))
-            {
-                // Existing NodeHandler supports overriding
-                nodeHandlers[kv.Key] = kv.Value;
-            }
+            nodeHandlers[handler.Key] = handler.Value;
         }
 
         _nodeHandlers = nodeHandlers.ToFrozenDictionary();
         return this;
     }
 
+    protected virtual RichTextException CreateException(RichTextError error, string context, string? tag)
+    {
+        var message = error switch
+        {
+            RichTextError.EmptyNode => "HTML node is empty",
+            RichTextError.UnsupportedHtmlTag => "Not currently supported HTML tag " + tag,
+            RichTextError.UnsupportedTmpTag => "Not currently supported Unity TMP tag " + tag,
+            RichTextError.UnknownTag => "Tag unable to handle " + tag,
+            RichTextError.InvalidStyle => "Style attribute format error",
+            RichTextError.InvalidAlignment => "Wrong text-align value",
+            RichTextError.UnsupportedFont => "Font settings are not supported yet",
+            RichTextError.UnsupportedStyle => "Unsupported style",
+            RichTextError.InvalidColor => "Rgb value parsing failed",
+            _ => error.ToString()
+        };
+        return new RichTextException(message, context);
+    }
+
+    protected virtual bool SupportsTagPrefix(string prefix) => _unityTagPrefix.Contains(prefix);
+
     private void HandleNode(HtmlNode? node, HtmlDocument doc, string lang)
     {
         if (node == null)
         {
-            throw new RichTextException("HTML node is empty");
+            throw CreateException(RichTextError.EmptyNode, "", null);
         }
         if (_unsupportedHtmlTag.Contains(node.Name))
         {
-            throw new RichTextException("Not currently supported HTML tag " + node.Name, node.OuterHtml);
+            throw CreateException(RichTextError.UnsupportedHtmlTag, node.OuterHtml, node.Name);
         }
         if (_unsupportedUnityTagPrefix.Contains(FindTagPrefix(node.Name)))
         {
-            throw new RichTextException("Not currently supported Unity TMP tag " + node.Name, node.OuterHtml);
+            throw CreateException(RichTextError.UnsupportedTmpTag, node.OuterHtml, node.Name);
         }
 
         node = HandleStyle(node, doc, lang);
@@ -248,9 +262,9 @@ public class RichTextConverter
         }
 
         // Ignore tags that do not need to be processed, and the rest are tags that cannot be processed
-        if (!_noTransTag.Contains(node.Name) && !_unityTagPrefix.Contains(FindTagPrefix(node.Name)) && !_colorStartTagPattern.Match(node.Name).Success)
+        if (!_noTransTag.Contains(node.Name) && !SupportsTagPrefix(FindTagPrefix(node.Name)) && !_colorStartTagPattern.Match(node.Name).Success)
         {
-            throw new RichTextException("Tag unable to handle " + node.Name, node.OuterHtml);
+            throw CreateException(RichTextError.UnknownTag, node.OuterHtml, node.Name);
         }
 
         for (int i = 0; i < node.ChildNodes.Count; i++)
@@ -275,7 +289,7 @@ public class RichTextConverter
             var keyValue = style.Split(new [] { ':' }, StringSplitOptions.RemoveEmptyEntries);
             if (keyValue.Length != 2)
             {
-                throw new RichTextException("Style attribute format error", style);
+                throw CreateException(RichTextError.InvalidStyle, style, null);
             }
 
             var attributeName = keyValue[0].Trim();
@@ -291,7 +305,7 @@ public class RichTextConverter
                 }
                 else
                 {
-                    throw new RichTextException("Wrong text-align value", attributeValue);
+                    throw CreateException(RichTextError.InvalidAlignment, attributeValue, null);
                 }
             }
             else if (attributeName == "text-indent")
@@ -304,7 +318,9 @@ public class RichTextConverter
             }
             else if (attributeName == "background-color")
             {
-                newNode = doc.CreateElement("mark=" + ConvertRgbToHex(attributeValue) + "80");
+                var color = ConvertRgbToHex(attributeValue);
+                var markColor = color.Length == 7 ? color + "80" : color;
+                newNode = doc.CreateElement("mark=" + markColor);
             }
             else if (attributeName == "color")
             {
@@ -317,11 +333,11 @@ public class RichTextConverter
             else if (attributeName == "font-family")
             {
                 // newNode = doc.CreateElement("font=" + attributeValue);
-                throw new RichTextException("Font settings are not supported yet", attributeValue);
+                throw CreateException(RichTextError.UnsupportedFont, attributeValue, null);
             }
             else
             {
-                throw new RichTextException("Unsupported style", attributeName);
+                throw CreateException(RichTextError.UnsupportedStyle, attributeName, null);
             }
             node.ParentNode.InsertAfter(newNode, node);
             newNode.ParentNode.RemoveChild(node);
@@ -361,7 +377,7 @@ public class RichTextConverter
     {
         if (!int.TryParse(s, out var number))
         {
-            throw new RichTextException("Rgb value parsing failed", s);
+            throw CreateException(RichTextError.InvalidColor, s, null);
         }
 
         var hex = number.ToString("X");
@@ -375,16 +391,21 @@ public class RichTextConverter
 
     private string ConvertRgbToHex(string rgb)
     {
+        if (Regex.IsMatch(rgb, @"^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"))
+        {
+            return rgb;
+        }
+
         Match match = Regex.Match(rgb, @"\((.*?),(.*?),(.*?)\)");
         if (!match.Success)
         {
-            throw new RichTextException("Rgb value parsing failed", rgb);
+            throw CreateException(RichTextError.InvalidColor, rgb, null);
         }
 
         var rgbs = match.Groups.Values.Select(g => g.Value).ToArray()[1..];
         if (rgbs.Length != 3)
         {
-            throw new RichTextException("Rgb value parsing failed", rgb);
+            throw CreateException(RichTextError.InvalidColor, rgb, null);
         }
 
         return "#" + string.Join("", rgbs.Select(r => ConvertStringToHex(r.Trim())));

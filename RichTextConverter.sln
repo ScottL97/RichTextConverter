@@ -1,6 +1,8 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RichTextConverter", "RichTextConverter\RichTextConverter.csproj", "{2D7F5DE3-3C5A-46B8-B65F-8C1B844686E5}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RichTextConverter.Tests", "RichTextConverter.Tests\RichTextConverter.Tests.csproj", "{3367076A-D7CC-41AA-BDDA-5F993BF69DCF}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -12,5 +14,12 @@ Global
 		{2D7F5DE3-3C5A-46B8-B65F-8C1B844686E5}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{2D7F5DE3-3C5A-46B8-B65F-8C1B844686E5}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{2D7F5DE3-3C5A-46B8-B65F-8C1B844686E5}.Release|Any CPU.Build.0 = Release|Any CPU
+		{3367076A-D7CC-41AA-BDDA-5F993BF69DCF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3367076A-D7CC-41AA-BDDA-5F993BF69DCF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3367076A-D7CC-41AA-BDDA-5F993BF69DCF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3367076A-D7CC-41AA-BDDA-5F993BF69DCF}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
 	EndGlobalSection
 EndGlobal
